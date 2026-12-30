@@ -10,7 +10,7 @@ try {
     Pop-Location
 }
 
-Write-Host "==> Building Subrosa single Go binary..."
+Write-Host "==> Building Subrosa Go binaries..."
 Push-Location $root
 try {
     $goCmd = Get-Command 'go' -ErrorAction SilentlyContinue
@@ -21,10 +21,18 @@ try {
     } else {
         throw "Go toolchain not found on PATH or at C:\Program Files\Go\bin\go.exe"
     }
-    $out = if ($IsWindows -or $env:OS -eq 'Windows_NT') { 'subrosa.exe' } else { 'subrosa' }
+    $isWin = ($IsWindows -or $env:OS -eq 'Windows_NT')
+    $out = if ($isWin) { 'subrosa.exe' } else { 'subrosa' }
     & $goBin build -trimpath -ldflags="-s -w" -o $out ./cmd/subrosa
-    if ($LASTEXITCODE -ne 0) { throw "Go build failed" }
+    if ($LASTEXITCODE -ne 0) { throw "Go server build failed" }
     Write-Host "==> Build complete: $(Join-Path $root $out)"
+
+    if ($isWin) {
+        $desktopOut = 'subrosa-desktop.exe'
+        & $goBin build -trimpath -ldflags="-H=windowsgui -s -w" -o $desktopOut ./cmd/subrosa-desktop
+        if ($LASTEXITCODE -ne 0) { throw "Go desktop launcher build failed" }
+        Write-Host "==> Build complete: $(Join-Path $root $desktopOut)"
+    }
 } finally {
     Pop-Location
 }

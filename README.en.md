@@ -29,7 +29,7 @@
 | **Two-Factor Zero-Knowledge Entry** | Combines a 256-bit URL `#secret` (fragment — never sent over HTTP) with a separate room password through **PBKDF2-SHA256 (210,000 iterations) + HKDF-SHA256** to derive an isolated `authProof` (server stores only its one-way hash), a non-extractable `msgRootKey`, and a 4-symbol visual safety fingerprint. |
 | **Per-Message Keys & Fixed-Bucket Padding** | Every message generates a fresh 16-byte salt and 12-byte IV to derive a unique **AES-256-GCM** key with `roomId / msgId / kind` bound in AAD. All text messages (≤ 280 Unicode characters) pad uniformly into a **2 KiB** bucket (images into 64 KiB – 2 MiB+8 KiB buckets) to conceal exact length and payload size. |
 | **Two-Phase Atomic Burn (`k - 1` Quota)** | Sending broadcasts sealed envelope metadata only and immediately wipes the sender's local plaintext/image. Clicking to unseal atomically verifies "non-sender + unread by this session + remaining > 0", delivers ciphertext exactly once, and physically `DEL`etes it in memory or via atomic Redis Lua scripts when remaining reads reach zero. Supports capacity cap `N` (default 2, range 2–20); in `offline_mailbox` mode with `k = 1`, quota falls back to **1** read. |
-| **Starlight Mask & 20s Viewing Window** | Unread messages appear as animated starlight Canvas cards. Unsealing starts a **20-second wall-clock countdown** (with a manual "Burn Now" action), then removes DOM nodes, revokes image `ObjectURL`s, and zeroizes memory buffers. |
+| **Minimalist Monochrome UI & Invisible-Ink Veil** | Clean WeChat-inspired black-and-white single-column interface free of visual clutter. Unread messages appear as borderless, text-free floating dark-ink particle clouds (interactive hover ripple + radial scatter on tap). Unsealing starts a **20-second wall-clock countdown** (with a manual "Burn Now" action), then removes DOM nodes, revokes image `ObjectURL`s, and zeroizes memory buffers. |
 | **Client-Side Image Re-Encoding & EXIF Strip** | Accepts images up to **2 MB**, redraws and compresses via an off-screen Canvas, strips non-JFIF JPEG metadata segments (EXIF, GPS, vendor APP tags, COM comments), and clears intermediate buffers immediately. |
 | **Dual Room Modes & Owner Nuke** | **Online-Only Mode**: requires ≥ 2 online members to send and wipes all room data the moment the last member leaves. **Offline Mailbox Mode**: queues encrypted messages with selectable TTL (`1h` / `6h` / `24h`), burning on final read or expiry. Room creators hold a memory-only `ownerToken` to destroy the entire room server-side in one click. |
 | **Balanced Privacy Guards & Rate Limiting** | Covers revealed content with an opaque shield immediately on window blur or tab switch (countdown keeps running; expired items sweep before refocus for 0 ms anti-flash). Disables text selection, copy, drag, context menu, and `Ctrl/Cmd+C/S/P`; **double-`Esc`** (filtering OS key repeat) triggers immediate disconnect, memory wipe, and `#secret` history scrub; protects CJK IME composition Enter; blind HMAC-SHA256 IP rate limiting triggers a 5-minute cooldown after **5** wrong passwords without ever storing plaintext IPs. |
@@ -97,19 +97,19 @@ ciphertext      = AES-256-GCM(perMessageKey, iv=rand(12), padToBucket(framedPayl
    - **Online-Only** (`仅在线瞬发`): requires at least 2 active participants to send; wipes all room state when the last member disconnects.
    - **Offline Mailbox** (`离线盲信箱`): allows sending encrypted messages while the recipient is offline, with configurable TTL (`1h` / `6h` / `24h`).
 2. Set the room capacity limit `N` (default `2` for 1v1, up to `20`), enter or randomly generate a **room password**, and create the room.
-3. Click **QR Code** (`二维码` — rendered 100% locally offline for face-to-face scanning and covered by the window-blur privacy shield) or **Invite Link** (`邀请链接`) to share the room URL containing `#secret`, then share the room password verbally or over a **separate channel** (the QR code never embeds the password).
+3. Open the top-right **More** (`更多`) menu to show the **QR Code** (`面对面二维码` — rendered 100% locally offline and covered by the window-blur privacy shield) or **Copy Invite Link** (`复制邀请链接`) containing `#secret`, then share the room password verbally or over a **separate channel** (the QR code never embeds the password).
 
 > [!TIP]
-> Once connected, click **Fingerprint** (`指纹`) in the room header to compare the 4 hex groups and 4 visual symbols — matching fingerprints verify both sides derived the identical E2EE root key.
+> Once connected, open **More → Fingerprint** (`更多 → 安全指纹`) to compare the 4 hex groups and 4 geometric symbols — matching fingerprints verify both sides derived the identical E2EE root key.
 
 ### 2. Send, Unseal & Burn in 20 Seconds
 
 - **Send Text or Image**: Supports up to **280 characters** of text or **2 MB** images (locally compressed and EXIF-stripped). Local plaintext/preview clears immediately after sending.
-- **Unseal Once**: Recipients tap the animated starlight card to trigger an atomic server-side unseal and decrypt in memory, starting a **20-second countdown** (or tap **Burn Now** / `立即焚毁` early). Once burned, DOM nodes, image URLs, and buffers are wiped and cannot be reopened.
+- **Unseal Once**: Recipients tap the borderless floating ink-particle cloud to trigger an atomic server-side unseal and decrypt in memory, starting a **20-second countdown** (or tap **Burn Now** / `立即焚毁` early). Once burned, DOM nodes, image URLs, and buffers are wiped and cannot be reopened.
 - **Anti-Shoulder-Surfing & Emergency Exit**:
   - Switching tabs or unfocusing the window immediately drops an opaque privacy shield over revealed messages while the 20s timer keeps ticking.
-  - Press **`Esc` twice** (`清屏 (Esc×2)`) at any time to disconnect, wipe in-memory keys and messages, scrub `#secret` from browser history, and return to the clean home screen.
-  - The room creator can click **Destroy Room** (`销毁房间`) to immediately purge all server-side ciphertexts and notify active peers.
+  - Press **`Esc` twice** (or click `< 退出`) at any time to disconnect, wipe in-memory keys and messages, scrub `#secret` from browser history, and return to the clean home screen.
+  - The room creator can open **More → Destroy Room** (`更多 → 销毁房间`) to immediately purge all server-side ciphertexts and notify active peers.
 
 ---
 
@@ -132,12 +132,18 @@ cd subrosa
 # Install frontend dependencies once
 npm install --prefix web
 
-# Build frontend, sync into internal/webembed/dist, and compile subrosa.exe
+# Build frontend, sync into internal/webembed/dist, and compile subrosa.exe + subrosa-desktop.exe
 .\scripts\build.ps1
 
-# Run the single binary (in-memory store on :8080, zero external dependencies)
+# (Optional) Create a one-click zero-console Windows Desktop shortcut (pass -StartMenu to also pin in Start Menu)
+.\scripts\install-shortcut.ps1
+
+# Or run the single binary manually in a terminal (in-memory store on :8080, zero external dependencies)
 .\subrosa.exe
 ```
+
+> [!TIP]
+> **Windows Desktop Shortcut**: After running `.\scripts\install-shortcut.ps1`, double-clicking the **Subrosa** desktop icon launches `subrosa.exe` silently on `127.0.0.1:8080` (zero console window) and opens an isolated chromeless Edge/Chrome app window using an ephemeral profile. Double-clicking again opens additional windows sharing the same relay; closing the final window automatically terminates the launcher-managed server and wipes temporary profiles.
 
 On Linux / macOS:
 
@@ -238,25 +244,31 @@ subrosa/
 ├── README.en.md                    # English documentation (this file)
 ├── LICENSE                         # MIT + NO CLAUDE License (MITNC-1.0)
 ├── go.mod / go.sum                 # Go module manifest (go 1.25 + ignore web)
-├── cmd/subrosa/
-│   └── main.go                     # Single-binary entrypoint (graceful shutdown, silent logs, store wiring)
+├── cmd/
+│   ├── subrosa/main.go             # Single-binary server entrypoint (graceful shutdown, silent logs, store wiring)
+│   └── subrosa-desktop/main.go     # Silent Windows GUI launcher (ephemeral app window & auto-cleanup)
 ├── internal/
 │   ├── config/                     # SUBROSA_* env loading, validation, and unit tests
+│   ├── launcher/                   # Desktop endpoint resolution, Chromium discovery, multi-window lock lifecycle
 │   ├── ratelimit/                  # Ephemeral HMAC-SHA256 blind IP fingerprinting
 │   ├── store/                      # Store interface, MemoryStore, and RedisStore (Lua atomic scripts)
 │   ├── hub/                        # WebSocket room hub, k-1 quotas, two-phase atomic unseal, race tests
 │   ├── server/                     # REST/WS handlers, brute-force cooldown, explicit-MIME embed static server
 │   └── webembed/                   # go:embed mount point for built frontend assets
 ├── web/                            # React 18 + TypeScript + Vite frontend
+│   ├── public/favicon.svg          # Minimalist monochrome SVG icon
 │   ├── scripts/sync-embed.mjs      # Syncs web/dist into internal/webembed/dist
 │   └── src/
 │       ├── crypto/                 # PBKDF2+HKDF KDF, AES-256-GCM, fixed-bucket padding, EXIF-free image pipeline
 │       ├── privacy/                # Anonymous aliases, blur/copy/double-Esc guards, zero-storage static audit
 │       ├── protocol/               # Room REST & WebSocket protocol client
-│       ├── components/             # HomeView, JoinGate, RoomView, InviteQrModal, Composer, StarlightCard, PrivacyShield
-│       └── styles/global.css       # Obsidian starlight dark theme & print-hiding stylesheet
+│       ├── components/             # HomeView, JoinGate, RoomView, InviteQrModal, Composer, StarlightCard, invisibleInk, PrivacyShield
+│       └── styles/global.css       # Minimalist monochrome WeChat stylesheet & print-hiding rules
+├── assets/subrosa.ico              # Multi-resolution monochrome Windows desktop icon
 ├── deploy/                         # Zero-log production stack (Dockerfile, docker-compose, redis.conf, Caddyfile)
-├── scripts/build.ps1               # Windows PowerShell single-binary build script
+├── scripts/
+│   ├── build.ps1                   # Windows PowerShell single-binary & desktop launcher build script
+│   └── install-shortcut.ps1        # Windows Desktop (& optional Start Menu) shortcut installer
 └── docs/accent-line.svg            # README gradient accent divider
 ```
 
