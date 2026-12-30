@@ -54,9 +54,9 @@ export const InviteQrModal: React.FC<InviteQrModalProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>📱 面对面邀请二维码</h3>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          二维码在浏览器本地离线生成，仅包含邀请链接与 <code>#密钥</code>，<strong>不包含进房密码</strong>。请让对方手机扫码打开后，通过口头或独立渠道告知密码。
+        <h3 className="modal-title">面对面邀请二维码</h3>
+        <p className="modal-desc">
+          二维码在本地离线生成，仅包含邀请链接与 <code>#密钥</code>，<strong>不包含进房密码</strong>。请通过口头或独立渠道告知密码。
         </p>
 
         <div className="qr-stage">
@@ -78,7 +78,7 @@ export const InviteQrModal: React.FC<InviteQrModalProps> = ({
                   height={qrData.viewBoxSize}
                   fill="#ffffff"
                 />
-                <path d={qrData.pathD} fill="#07080d" />
+                <path d={qrData.pathD} fill="#111111" />
               </svg>
             </div>
           ) : (
@@ -86,26 +86,14 @@ export const InviteQrModal: React.FC<InviteQrModalProps> = ({
               无法生成邀请二维码，请改用「复制邀请链接」分享。
             </div>
           )}
-          <div className="qr-hint">
-            窗口失焦自动防窥遮蔽 · 关闭弹窗或按 Esc×2 立即清除
-          </div>
+          <div className="qr-hint">窗口失焦自动遮蔽 · 关闭弹窗或按 Esc×2 立即清除</div>
         </div>
 
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ flex: 1 }}
-            onClick={onCopyLink}
-          >
-            🔗 复制邀请链接
+        <div className="modal-actions">
+          <button type="button" className="btn btn-secondary" onClick={onCopyLink}>
+            复制邀请链接
           </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ flex: 1 }}
-            onClick={onClose}
-          >
+          <button type="button" className="btn btn-primary" onClick={onClose}>
             关闭
           </button>
         </div>

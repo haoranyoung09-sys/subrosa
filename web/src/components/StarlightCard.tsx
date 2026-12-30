@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { MessageKind } from '../crypto/cipher';
 import { REVEAL_DURATION_MS, createBurnCountdown } from '../privacy/guards';
+import {
+  type Point,
+  type PointerState,
+  mountInvisibleInkField,
+  playInvisibleInkBurst,
+  prefersReducedMotion,
+} from './invisibleInk';
 
 export type MessageItemStatus = 'sealed' | 'unsealing' | 'revealed' | 'burned';
 
@@ -26,71 +33,68 @@ interface StarlightCardProps {
   onCopyBlocked: () => void;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  phase: number;
-  speed: number;
-  hue: string;
+const SPOILER_WIDTH = 216;
+const SPOILER_TEXT_HEIGHT = 46;
+const SPOILER_IMAGE_HEIGHT = 120;
+
+interface InvisibleInkCanvasProps {
+  kind: MessageKind;
+  pointerRef: React.MutableRefObject<PointerState>;
 }
 
-const StarlightCanvas: React.FC = () => {
+const InvisibleInkCanvas: React.FC<InvisibleInkCanvasProps> = ({ kind, pointerRef }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let rafId = 0;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = canvas.clientWidth || 320;
-    const height = canvas.clientHeight || 96;
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    ctx.scale(dpr, dpr);
-
-    const palette = ['255,255,255', '196,181,253', '165,180,252', '253,230,138'];
-    const particles: Particle[] = Array.from({ length: 68 }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vx: (Math.random() - 0.5) * 0.35,
-      vy: (Math.random() - 0.5) * 0.25,
-      r: 0.7 + Math.random() * 1.45,
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.025 + Math.random() * 0.055,
-      hue: palette[Math.floor(Math.random() * palette.length)],
-    }));
-
-    const render = () => {
-      ctx.clearRect(0, 0, width, height);
-      for (const p of particles) {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.phase += p.speed;
-        if (p.x < 0) p.x = width;
-        if (p.x > width) p.x = 0;
-        if (p.y < 0) p.y = height;
-        if (p.y > height) p.y = 0;
-
-        const alpha = 0.16 + 0.78 * (0.5 + 0.5 * Math.sin(p.phase));
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${p.hue}, ${alpha.toFixed(3)})`;
-        ctx.fill();
-      }
-      rafId = window.requestAnimationFrame(render);
-    };
-    rafId = window.requestAnimationFrame(render);
-    return () => window.cancelAnimationFrame(rafId);
-  }, []);
+    const height = kind === 'image' ? SPOILER_IMAGE_HEIGHT : SPOILER_TEXT_HEIGHT;
+    return mountInvisibleInkField(canvas, {
+      width: SPOILER_WIDTH,
+      height,
+      kind,
+      reducedMotion: prefersReducedMotion(),
+      pointerRef,
+    });
+  }, [kind, pointerRef]);
 
   return <canvas ref={canvasRef} className="starlight-canvas" aria-hidden="true" />;
 };
+
+interface BurstOverlayCanvasProps {
+  kind: MessageKind;
+  origin: Point;
+  onDone: () => void;
+}
+
+const BurstOverlayCanvas: React.FC<BurstOverlayCanvasProps> = ({ kind, origin, onDone }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      onDone();
+      return;
+    }
+    const height = kind === 'image' ? SPOILER_IMAGE_HEIGHT : SPOILER_TEXT_HEIGHT;
+    return playInvisibleInkBurst(canvas, {
+      width: SPOILER_WIDTH,
+      height,
+      origin,
+      kind,
+      onDone,
+    });
+  }, [kind, origin, onDone]);
+
+  return <canvas ref={canvasRef} className="burst-overlay-canvas" aria-hidden="true" />;
+};
+
+function avatarCharFromAlias(alias?: string): string {
+  if (!alias) return '·';
+  const trimmed = alias.trim();
+  if (!trimmed) return '·';
+  return Array.from(trimmed)[0] || '·';
+}
 
 export const StarlightCard: React.FC<StarlightCardProps> = ({
   item,
@@ -100,8 +104,12 @@ export const StarlightCard: React.FC<StarlightCardProps> = ({
 }) => {
   const [remainingMs, setRemainingMs] = useState(REVEAL_DURATION_MS);
   const [burningAnim, setBurningAnim] = useState(false);
+  const [burstOrigin, setBurstOrigin] = useState<Point | null>(null);
   const burnedRef = useRef(false);
   const burnTimeoutRef = useRef<number | null>(null);
+  const pointerRef = useRef<PointerState>({ x: -999, y: -999, active: false });
+  const pendingClickOriginRef = useRef<Point | null>(null);
+  const prevStatusRef = useRef<MessageItemStatus>(item.status);
 
   const clearBurnTimeout = useCallback(() => {
     if (burnTimeoutRef.current !== null) {
@@ -112,10 +120,36 @@ export const StarlightCard: React.FC<StarlightCardProps> = ({
 
   useEffect(() => clearBurnTimeout, [clearBurnTimeout]);
 
+  // Trigger a brief (~260ms) iOS Invisible Ink scatter overlay whenever transitioning into revealed
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = item.status;
+    if (
+      item.status === 'revealed' &&
+      (prev === 'sealed' || prev === 'unsealing') &&
+      !prefersReducedMotion()
+    ) {
+      const defaultHeight = item.kind === 'image' ? SPOILER_IMAGE_HEIGHT : SPOILER_TEXT_HEIGHT;
+      const origin = pendingClickOriginRef.current ?? {
+        x: SPOILER_WIDTH / 2,
+        y: defaultHeight / 2,
+      };
+      pendingClickOriginRef.current = null;
+      setBurstOrigin(origin);
+    } else if (item.status !== 'revealed') {
+      setBurstOrigin(null);
+    }
+  }, [item.status, item.kind]);
+
+  const handleBurstDone = useCallback(() => {
+    setBurstOrigin(null);
+  }, []);
+
   const triggerBurn = useCallback(
     (immediate = false) => {
       if (burnedRef.current) return;
       burnedRef.current = true;
+      setBurstOrigin(null);
       clearBurnTimeout();
       if (immediate) {
         onBurnRevealed(item.msgId);
@@ -125,7 +159,7 @@ export const StarlightCard: React.FC<StarlightCardProps> = ({
       burnTimeoutRef.current = window.setTimeout(() => {
         burnTimeoutRef.current = null;
         onBurnRevealed(item.msgId);
-      }, 300);
+      }, 280);
     },
     [clearBurnTimeout, item.msgId, onBurnRevealed]
   );
@@ -144,7 +178,7 @@ export const StarlightCard: React.FC<StarlightCardProps> = ({
       const rem = timer.remainingMs(now);
       setRemainingMs(rem);
       if (rem <= 0) {
-        // Burn synchronously (no 300ms fade flash) if expired while hidden or after background suspension.
+        // Burn synchronously (no fade flash) if expired while hidden or after background suspension.
         const expiredWhileAway = document.hidden || now - timer.expiresAtMs > 400;
         triggerBurn(expiredWhileAway);
       }
@@ -160,129 +194,159 @@ export const StarlightCard: React.FC<StarlightCardProps> = ({
     };
   }, [clearBurnTimeout, item.status, item.revealedStartedAt, triggerBurn]);
 
-  const kindLabel = item.kind === 'image' ? '阅后即焚图片' : '加密文字';
+  const kindNoun = item.kind === 'image' ? '图片' : '文字';
+  const kindLabel = item.kind === 'image' ? '加密图片' : '加密文字';
 
   // Sender's own message: local plaintext was already wiped immediately after send
   if (item.isSelf) {
     const isBurned = item.status === 'burned' || item.remainingReads <= 0;
+    if (isBurned) {
+      return <div className="sys-notice">对方已阅并焚毁</div>;
+    }
     return (
       <div className="msg-row self">
-        <div className={`tombstone-card ${isBurned ? 'burned' : ''}`}>
-          <span>{isBurned ? '🔥' : '✦'}</span>
-          <span>
-            {isBurned
-              ? `你发出的${kindLabel}已阅读并从服务端物理焚毁`
-              : `你发出了${kindLabel}（本地明文已清除 · 待拆封 ${item.remainingReads}/${item.totalReads} 次）`}
-          </span>
+        <div className="msg-avatar" aria-hidden="true">
+          我
+        </div>
+        <div className="msg-col">
+          <div className="self-bubble">
+            已发送{kindNoun} · 待拆封 {item.remainingReads}/{item.totalReads}
+          </div>
         </div>
       </div>
     );
   }
 
-  // Burned tombstone
+  // Burned tombstone: quiet centered WeChat-style system notice
   if (item.status === 'burned') {
-    return (
-      <div className="msg-row peer">
-        <div className="tombstone-card burned">
-          <span>🔥</span>
-          <span>{kindLabel}已焚毁 · 服务端密文与本地内存均已清空</span>
-        </div>
-      </div>
-    );
+    return <div className="sys-notice">消息已焚毁</div>;
   }
 
-  // Revealed state (active 20s countdown + anti-copy protection)
+  // Revealed state (active 20s countdown + anti-copy protection + brief burst scatter overlay)
   if (item.status === 'revealed') {
     const secondsText = (remainingMs / 1000).toFixed(1);
     const pct = Math.max(0, Math.min(100, (remainingMs / REVEAL_DURATION_MS) * 100));
     const urgent = remainingMs <= 5_000;
+    const displayAlias = item.revealedAlias || '匿名成员';
 
     return (
       <div className="msg-row peer">
-        <div
-          className={`revealed-card ${burningAnim ? 'burning' : ''}`}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            onCopyBlocked();
-          }}
-          onCopy={(e) => {
-            e.preventDefault();
-            onCopyBlocked();
-          }}
-          onCut={(e) => {
-            e.preventDefault();
-            onCopyBlocked();
-          }}
-          onDragStart={(e) => e.preventDefault()}
-        >
-          <div className="revealed-header">
-            <span className="revealed-alias">✦ {item.revealedAlias || '匿名星尘'}</span>
-            <span className={`revealed-timer ${urgent ? 'urgent' : ''}`}>
-              🔥 {secondsText}s 后自毁
-            </span>
-          </div>
-
-          {item.kind === 'text' ? (
-            <p className="revealed-text">{item.revealedText}</p>
-          ) : (
-            <div className="revealed-image-wrap">
-              {item.revealedImageUrl && (
-                <img
-                  src={item.revealedImageUrl}
-                  alt="阅后即焚加密图片"
-                  className="revealed-image"
-                  draggable={false}
-                />
-              )}
-            </div>
-          )}
-
-          <div className="burn-bar-track">
-            <div className="burn-bar-fill" style={{ width: `${pct}%` }} />
-          </div>
-
-          <div className="revealed-footer">
-            <span className="revealed-hint">仅本次可见 · 已禁选中/复制/右键</span>
-            <button
-              type="button"
-              className="btn btn-danger btn-sm"
-              onClick={() => triggerBurn(false)}
-              disabled={burningAnim}
+        <div className="msg-avatar" aria-hidden="true">
+          {avatarCharFromAlias(displayAlias)}
+        </div>
+        <div className="msg-col">
+          <div className="msg-sender">{displayAlias}</div>
+          <div className="revealed-wrap">
+            {burstOrigin && (
+              <BurstOverlayCanvas
+                kind={item.kind}
+                origin={burstOrigin}
+                onDone={handleBurstDone}
+              />
+            )}
+            <div
+              className={`revealed-card ${burningAnim ? 'burning' : ''}`}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onCopyBlocked();
+              }}
+              onCopy={(e) => {
+                e.preventDefault();
+                onCopyBlocked();
+              }}
+              onCut={(e) => {
+                e.preventDefault();
+                onCopyBlocked();
+              }}
+              onDragStart={(e) => e.preventDefault()}
             >
-              立即焚毁
-            </button>
+              {item.kind === 'text' ? (
+                <p className="revealed-text">{item.revealedText}</p>
+              ) : (
+                <div className="revealed-image-wrap">
+                  {item.revealedImageUrl && (
+                    <img
+                      src={item.revealedImageUrl}
+                      alt="阅后即焚加密图片"
+                      className="revealed-image"
+                      draggable={false}
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="burn-bar-track">
+                <div
+                  className={`burn-bar-fill ${urgent ? 'urgent' : ''}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+
+              <div className="revealed-footer">
+                <span className={`revealed-timer ${urgent ? 'urgent' : ''}`}>
+                  {secondsText}s 后清除
+                </span>
+                <button
+                  type="button"
+                  className="burn-text-btn"
+                  onClick={() => triggerBurn(false)}
+                  disabled={burningAnim}
+                >
+                  立即焚毁
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
-  // Sealed / Unsealing Threads-style Starlight Mask
+  // Sealed / Unsealing: strictly borderless, text-free iOS Invisible Ink deep-ink particle cloud
   const isUnsealing = item.status === 'unsealing';
+  const defaultHeight = item.kind === 'image' ? SPOILER_IMAGE_HEIGHT : SPOILER_TEXT_HEIGHT;
+
+  const handleUnsealClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0 && (e.clientX !== 0 || e.clientY !== 0)) {
+      pendingClickOriginRef.current = {
+        x: Math.max(0, Math.min(SPOILER_WIDTH, e.clientX - rect.left)),
+        y: Math.max(0, Math.min(defaultHeight, e.clientY - rect.top)),
+      };
+    } else {
+      pendingClickOriginRef.current = { x: SPOILER_WIDTH / 2, y: defaultHeight / 2 };
+    }
+    onRequestUnseal(item.msgId);
+  };
+
   return (
     <div className="msg-row peer">
-      <button
-        type="button"
-        className={`starlight-sealed ${isUnsealing ? 'scattering' : ''}`}
-        disabled={isUnsealing}
-        onClick={() => onRequestUnseal(item.msgId)}
-        aria-label={`点击拆封${kindLabel}`}
-      >
-        <StarlightCanvas />
-        <div className="starlight-overlay">
-          <div className="starlight-top">
-            <span className="starlight-badge">
-              {item.kind === 'image' ? '🖼️' : '✦'} {kindLabel} · 仅 1 次阅读
-            </span>
-            <span className="starlight-reads">
-              剩余 {item.remainingReads}/{item.totalReads} 次
-            </span>
-          </div>
-          <span className="starlight-cta">
-            {isUnsealing ? '正在解密并从服务端销毁密文…' : '轻触散开星点 · 限时 20 秒可见'}
-          </span>
-        </div>
-      </button>
+      <div className="msg-avatar" aria-hidden="true">
+        ·
+      </div>
+      <div className="msg-col">
+        <button
+          type="button"
+          className={`starlight-sealed ${item.kind === 'image' ? 'kind-image' : 'kind-text'}`}
+          disabled={isUnsealing}
+          onClick={handleUnsealClick}
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            pointerRef.current = {
+              x: e.clientX - rect.left,
+              y: e.clientY - rect.top,
+              active: true,
+            };
+          }}
+          onMouseLeave={() => {
+            pointerRef.current.active = false;
+          }}
+          title="点击拆封（限时 20 秒可见）"
+          aria-label={`点击拆封${kindLabel}`}
+        >
+          <InvisibleInkCanvas kind={item.kind} pointerRef={pointerRef} />
+        </button>
+      </div>
     </div>
   );
 };

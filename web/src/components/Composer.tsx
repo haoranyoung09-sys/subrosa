@@ -26,11 +26,24 @@ export const Composer: React.FC<ComposerProps> = ({
   const [preparingImg, setPreparingImg] = useState(false);
   const [sending, setSending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingImgRef = useRef<PreparedImage | null>(null);
   const mountedRef = useRef(true);
   const prepareSeqRef = useRef(0);
 
   pendingImgRef.current = pendingImg;
+
+  // Auto-grow multi-line textarea up to CSS max-height (116px) and reset cleanly when cleared.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!text) {
+      el.style.height = '';
+      return;
+    }
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 116)}px`;
+  }, [text]);
 
   // Ensure unsent image plaintext buffer is immediately zeroized on unmount (panic wipe / room destroy).
   useEffect(() => {
@@ -48,6 +61,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const charCount = countTextChars(text);
   const overLimit = charCount > MAX_TEXT_CHARS;
   const blockedAlone = mode === 'online_only' && onlineCount < 2;
+  const offlineSolo = mode === 'offline_mailbox' && onlineCount === 1;
+  const showCharCounter = !pendingImg && charCount >= 220;
   const canSend =
     !disabled &&
     !sending &&
@@ -117,7 +132,7 @@ export const Composer: React.FC<ComposerProps> = ({
         }
       }
     } catch (err) {
-      onError(err instanceof Error ? err.message : '加密发送失败');
+      onError(err instanceof Error ? err.message : '发送失败');
     } finally {
       if (mountedRef.current) {
         setSending(false);
@@ -125,39 +140,39 @@ export const Composer: React.FC<ComposerProps> = ({
     }
   };
 
-  let statusText: string;
+  let statusText: string | null = null;
   if (blockedAlone) {
-    statusText = '仅在线模式：房内当前只有你 1 人，等待对方进入后即可发送';
-  } else if (onlineCount === 1 && mode === 'offline_mailbox') {
-    statusText = '离线盲信箱：对方暂未在线，发送后自动保留 1 次阅读机会（读完即焚）';
-  } else {
-    statusText = `当前 ${onlineCount} 人在线 · 发送后需 ${Math.max(1, onlineCount - 1)} 位成员各阅 1 次即焚`;
+    statusText = '仅在线模式：等待对方加入后可发送';
+  } else if (offlineSolo) {
+    statusText = '对方暂未在线，发送后保留 1 次阅后即焚留言';
   }
 
   return (
     <form className="composer-wrap" onSubmit={handleSubmit}>
-      <div className={`composer-status ${blockedAlone ? 'blocked' : ''}`}>
-        <span>{statusText}</span>
-        {!pendingImg && (
-          <span
-            className={`char-counter ${
-              overLimit ? 'over' : charCount >= 240 ? 'warn' : ''
-            }`}
-          >
-            {charCount} / {MAX_TEXT_CHARS}
-          </span>
-        )}
-      </div>
+      {(statusText || showCharCounter) && (
+        <div className={`composer-status ${blockedAlone ? 'blocked' : ''}`}>
+          {statusText && <span>{statusText}</span>}
+          {showCharCounter && (
+            <span
+              className={`char-counter ${
+                overLimit ? 'over' : charCount >= 240 ? 'warn' : ''
+              }`}
+            >
+              {charCount} / {MAX_TEXT_CHARS}
+            </span>
+          )}
+        </div>
+      )}
 
       {pendingImg && (
         <div className="attachment-chip">
           <span>
-            🖼️ 已压缩并剥离 EXIF ({(pendingImg.bytes.byteLength / 1024).toFixed(0)} KB ·{' '}
-            {pendingImg.width}×{pendingImg.height})
+            已压缩并去 EXIF · {(pendingImg.bytes.byteLength / 1024).toFixed(0)} KB ·{' '}
+            {pendingImg.width}×{pendingImg.height}
           </span>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="text-link-btn"
             onClick={clearPendingImg}
           >
             取消
@@ -178,19 +193,21 @@ export const Composer: React.FC<ComposerProps> = ({
           className="btn btn-secondary"
           disabled={disabled || sending || preparingImg || blockedAlone}
           onClick={() => fileInputRef.current?.click()}
-          title="发送阅后即焚图片（自动压缩 ≤2MB 并清除 EXIF）"
+          title="发送阅后即焚图片（自动压缩并清除 EXIF）"
         >
-          {preparingImg ? '处理中…' : '🖼️'}
+          {preparingImg ? '处理中…' : '图片'}
         </button>
 
         <textarea
+          ref={textareaRef}
           className="composer-textarea"
+          rows={1}
           placeholder={
             pendingImg
-              ? '已选好加密图片，点击右侧“加密发送”即可送出'
+              ? '已选好图片，点击右侧发送'
               : blockedAlone
-                ? '等待对方加入房间…'
-                : `输入端到端加密消息（限 ${MAX_TEXT_CHARS} 字，发送后本地不留痕）…`
+                ? '等待对方加入…'
+                : '输入消息…'
           }
           value={text}
           disabled={disabled || sending || blockedAlone || pendingImg !== null}
@@ -205,7 +222,7 @@ export const Composer: React.FC<ComposerProps> = ({
         />
 
         <button type="submit" className="btn btn-primary" style={{ width: 'auto' }} disabled={!canSend}>
-          {sending ? '加密中…' : '加密发送'}
+          {sending ? '发送中…' : '发送'}
         </button>
       </div>
     </form>
