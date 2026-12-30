@@ -1,0 +1,27 @@
+# Subrosa 无日志 HTTPS 反向代理配置
+{
+	admin off
+	log {
+		output discard
+	}
+}
+
+{$SUBROSA_DOMAIN:localhost} {
+	# 显式丢弃全部 HTTP/WebSocket 访问日志，不记录客户端 IP、路径或 UA
+	log {
+		output discard
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+	}
+
+	reverse_proxy subrosa:8080 {
+		flush_interval -1
+		header_up X-Real-IP {remote_host}
+	}
+}
