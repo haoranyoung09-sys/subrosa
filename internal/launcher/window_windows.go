@@ -14,7 +14,11 @@ const (
 	csHRedraw          = 0x0002
 	csVRedraw          = 0x0001
 	wsOverlappedWindow = 0x00CF0000
+	wsExDlgModalFrame  = 0x00000001
 	swShow             = 5
+	wtaNonClient       = 1
+	wtncaNoDrawCaption = 0x00000001
+	wtncaNoDrawIcon    = 0x00000002
 	idcArrow           = 32512
 	smCxScreen         = 0
 	smCyScreen         = 1
@@ -78,7 +82,14 @@ var (
 	procSetAppUserModelID   = shell32DLL.NewProc("SetCurrentProcessExplicitAppUserModelID")
 	dwmapiDLL               = syscall.NewLazyDLL("dwmapi.dll")
 	procDwmSetWindowAttr    = dwmapiDLL.NewProc("DwmSetWindowAttribute")
+	uxthemeDLL              = syscall.NewLazyDLL("uxtheme.dll")
+	procSetWinThemeAttr     = uxthemeDLL.NewProc("SetWindowThemeAttribute")
 )
+
+type wtaOptions struct {
+	DwFlags uint32
+	DwMask  uint32
+}
 
 type wndClassExW struct {
 	CbSize        uint32
@@ -204,17 +215,9 @@ func RunNativeWindow(cfg WindowConfig) error {
 	if v, _, _ := procGetSystemMetrics.Call(smCxIcon); v >= 32 {
 		bigIconSz = int(v)
 	}
-	smallIconSz := int(16 * dpiScale)
-	if v, _, _ := procGetSystemMetrics.Call(smCxSmIcon); v >= 16 {
-		smallIconSz = int(v)
-	}
 	bigIcon := createHIconFromICO(cfg.IconICO, bigIconSz)
 	if bigIcon != 0 {
 		defer procDestroyIcon.Call(bigIcon)
-	}
-	smallIcon := createHIconFromICO(cfg.IconICO, smallIconSz)
-	if smallIcon != 0 {
-		defer procDestroyIcon.Call(smallIcon)
 	}
 
 	className, err := syscall.UTF16PtrFromString("SubrosaDesktopWindow")
@@ -243,11 +246,11 @@ func RunNativeWindow(cfg WindowConfig) error {
 		Style:         csHRedraw | csVRedraw,
 		LpfnWndProc:   wndProcCB,
 		HInstance:     hInstance,
-		HIcon:         bigIcon,
+		HIcon:         0,
 		HCursor:       hCursor,
 		HbrBackground: bgBrush,
 		LpszClassName: className,
-		HIconSm:       smallIcon,
+		HIconSm:       0,
 	}
 	atom, _, regErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	if atom == 0 {
@@ -268,7 +271,7 @@ func RunNativeWindow(cfg WindowConfig) error {
 	}
 
 	hwnd, _, createErr := procCreateWindowExW.Call(
-		0,
+		wsExDlgModalFrame,
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(titlePtr)),
 		wsOverlappedWindow,
@@ -286,12 +289,12 @@ func RunNativeWindow(cfg WindowConfig) error {
 	}
 	host.hwnd = hwnd
 
+	// Keep the monochrome icon & "Subrosa" title on the taskbar / Alt+Tab while keeping the titlebar completely blank.
 	if bigIcon != 0 {
 		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconBig, bigIcon)
 	}
-	if smallIcon != 0 {
-		_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, smallIcon)
-	}
+	_, _, _ = procSendMessageW.Call(hwnd, wmSetIcon, iconSmall, 0)
+	hideTitleBarChrome(hwnd)
 	applyLightTitleBar(hwnd)
 
 	_, _, _ = procShowWindow.Call(hwnd, swShow)
@@ -593,15 +596,26 @@ func createHIconFromICO(ico []byte, size int) uintptr {
 	return hIcon
 }
 
+func hideTitleBarChrome(hwnd uintptr) {
+	if procSetWinThemeAttr.Find() != nil {
+		return
+	}
+	mask := uint32(wtncaNoDrawCaption | wtncaNoDrawIcon)
+	opts := wtaOptions{
+		DwFlags: mask,
+		DwMask:  mask,
+	}
+	_, _, _ = procSetWinThemeAttr.Call(hwnd, wtaNonClient, uintptr(unsafe.Pointer(&opts)), unsafe.Sizeof(opts))
+}
+
 func applyLightTitleBar(hwnd uintptr) {
 	if procDwmSetWindowAttr.Find() != nil {
 		return
 	}
 	darkOff := uint32(0)
 	canvasBg := uint32(0x00F5F5F5) // matches --bg-canvas (#F5F5F5) seamlessly across titlebar, border, and page
-	textInk := uint32(0x00111111)
 	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaDarkMode, uintptr(unsafe.Pointer(&darkOff)), unsafe.Sizeof(darkOff))
 	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&canvasBg)), unsafe.Sizeof(canvasBg))
-	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&textInk)), unsafe.Sizeof(textInk))
+	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaTextColor, uintptr(unsafe.Pointer(&canvasBg)), unsafe.Sizeof(canvasBg))
 	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaBorderColor, uintptr(unsafe.Pointer(&canvasBg)), unsafe.Sizeof(canvasBg))
 }
