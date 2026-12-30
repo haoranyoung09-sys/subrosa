@@ -97,7 +97,7 @@ ciphertext      = AES-256-GCM(perMessageKey, iv=rand(12), padToBucket(framedPayl
    - **仅在线瞬发**：必须 ≥ 2 人同时在线才可发送；所有人离开后房间立刻从内存抹除。
    - **离线盲信箱**：对方离线也能留言，可选择未读密文最长留存时间（`1h` / `6h` / `24h`）。
 2. 调整房间最大人数上限 `N`（默认 `2` 人 1v1，支持 `2–20` 人），输入或随机生成**额外进房密码**，点击 **创建端到端加密房间**。
-3. 进房后点击顶部 **邀请链接** 复制含 `#密钥` 的完整 URL，并通过**独立渠道**将进房密码告知对方。
+3. 进房后可点击顶部 **二维码**（浏览器本地离线生成，适合面对面直接扫码，且失焦自动防窥遮蔽）或 **邀请链接** 分享含 `#密钥` 的房间入口，再通过口头或**独立渠道**告知进房密码（二维码不包含密码）。
 
 > [!TIP]
 > 双方进房后可点击顶部 **指纹** 按钮核对 4 组十六进制码与 4 枚星象符号；若完全一致，即确认双方派生了相同的端到端根密钥。
@@ -253,7 +253,7 @@ subrosa/
 │       ├── crypto/                 # PBKDF2+HKDF 密钥派生、AES-256-GCM、固定分桶填充、图片去 EXIF
 │       ├── privacy/                # 匿名代号、失焦/复制/双击 Esc 守卫与零本地存储审计测试
 │       ├── protocol/               # 房间 REST & WebSocket 协议客户端
-│       ├── components/             # HomeView、JoinGate、RoomView、Composer、StarlightCard、PrivacyShield
+│       ├── components/             # HomeView、JoinGate、RoomView、InviteQrModal、Composer、StarlightCard、PrivacyShield
 │       └── styles/global.css       # 深空曜石 + 星点微光 + 打印隐藏样式
 ├── deploy/                         # 无日志生产部署套件（Dockerfile、docker-compose、redis.conf、Caddyfile）
 ├── scripts/build.ps1               # Windows PowerShell 一键构建单二进制脚本

@@ -100,7 +100,7 @@ ciphertext      = AES-256-GCM(perMessageKey, iv=rand(12), padToBucket(framedPayl
    - **Online-Only** (`仅在线瞬发`): requires at least 2 active participants to send; wipes all room state when the last member disconnects.
    - **Offline Mailbox** (`离线盲信箱`): allows sending encrypted messages while the recipient is offline, with configurable TTL (`1h` / `6h` / `24h`).
 2. Set the room capacity limit `N` (default `2` for 1v1, up to `20`), enter or randomly generate a **room password**, and create the room.
-3. Click **Invite Link** (`邀请链接`) to copy the full URL containing `#secret`, and share the room password over a **separate channel**.
+3. Click **QR Code** (`二维码` — rendered 100% locally offline for face-to-face scanning and covered by the window-blur privacy shield) or **Invite Link** (`邀请链接`) to share the room URL containing `#secret`, then share the room password verbally or over a **separate channel** (the QR code never embeds the password).
 
 > [!TIP]
 > Once connected, click **Fingerprint** (`指纹`) in the room header to compare the 4 hex groups and 4 visual symbols — matching fingerprints verify both sides derived the identical E2EE root key.
@@ -256,7 +256,7 @@ subrosa/
 │       ├── crypto/                 # PBKDF2+HKDF KDF, AES-256-GCM, fixed-bucket padding, EXIF-free image pipeline
 │       ├── privacy/                # Anonymous aliases, blur/copy/double-Esc guards, zero-storage static audit
 │       ├── protocol/               # Room REST & WebSocket protocol client
-│       ├── components/             # HomeView, JoinGate, RoomView, Composer, StarlightCard, PrivacyShield
+│       ├── components/             # HomeView, JoinGate, RoomView, InviteQrModal, Composer, StarlightCard, PrivacyShield
 │       └── styles/global.css       # Obsidian starlight dark theme & print-hiding stylesheet
 ├── deploy/                         # Zero-log production stack (Dockerfile, docker-compose, redis.conf, Caddyfile)
 ├── scripts/build.ps1               # Windows PowerShell single-binary build script

@@ -13,6 +13,7 @@ import { RoomSocket, destroyRoom } from '../protocol/client';
 import type { ServerFrame } from '../protocol/types';
 import { Composer } from './Composer';
 import type { ActiveSessionInit } from './HomeView';
+import { InviteQrModal } from './InviteQrModal';
 import { PrivacyShield } from './PrivacyShield';
 import { StarlightCard, type TimelineMessage } from './StarlightCard';
 
@@ -32,6 +33,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
   const [editingAlias, setEditingAlias] = useState<boolean>(false);
   const [aliasDraft, setAliasDraft] = useState<string>('');
   const [showFingerprint, setShowFingerprint] = useState<boolean>(false);
+  const [showInviteQr, setShowInviteQr] = useState<boolean>(false);
   const [confirmDestroy, setConfirmDestroy] = useState<boolean>(false);
   const [destroying, setDestroying] = useState<boolean>(false);
   const [isWindowBlurred, setIsWindowBlurred] = useState<boolean>(false);
@@ -78,6 +80,9 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
       socketRef.current?.close();
       socketRef.current = null;
       wipeAllRevealedMemory();
+      setShowInviteQr(false);
+      setShowFingerprint(false);
+      setConfirmDestroy(false);
       setMessages([]);
       scrubAddressBarToRoot();
       onPanicExit(reason);
@@ -265,6 +270,9 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
         case 'room_destroyed': {
           destroyedRef.current = true;
           setConnected(false);
+          setShowInviteQr(false);
+          setShowFingerprint(false);
+          setConfirmDestroy(false);
           wipeAllRevealedMemory();
           setMessages([]);
           scrubAddressBarToRoot();
@@ -348,6 +356,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
         const triggered = detector.handleKey('Escape', Date.now());
         if (!triggered) {
           setShowFingerprint(false);
+          setShowInviteQr(false);
           setConfirmDestroy(false);
           setEditingAlias(false);
           showToast('再按一次 Esc 立即执行紧急清屏');
@@ -484,10 +493,14 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
     );
   }, []);
 
+  const inviteUrl = useMemo(
+    () => `${window.location.origin}/r/${session.roomId}#${session.urlSecret}`,
+    [session.roomId, session.urlSecret]
+  );
+
   const handleCopyInviteLink = async () => {
-    const url = `${window.location.origin}/r/${session.roomId}#${session.urlSecret}`;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(inviteUrl);
       showToast('邀请链接已复制（请通过独立渠道告知进房密码）');
     } catch {
       showToast('浏览器限制剪贴板访问，请直接复制地址栏链接');
@@ -514,7 +527,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
 
   return (
     <div className="room-shell">
-      <PrivacyShield visible={hasRevealedMessage && isWindowBlurred} />
+      <PrivacyShield visible={(hasRevealedMessage || showInviteQr) && isWindowBlurred} />
 
       <header className="room-header">
         <div className="room-header-top">
@@ -538,6 +551,15 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
               title="核对双方端到端加密安全指纹"
             >
               🔑 指纹
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowInviteQr(true)}
+              disabled={Boolean(destroyedNotice)}
+              title="面对面扫码进房（本地离线生成，不含密码）"
+            >
+              📱 二维码
             </button>
             <button
               type="button"
@@ -660,8 +682,15 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
               端到端加密通道已就绪。发送的每条文字（≤280 字）或去 EXIF 图片（≤2 MB）都会先以<strong>星点遮罩</strong>封存，点击拆封后仅可见 20 秒并立即物理焚毁。
             </p>
             <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              提示：点击顶部「🔗 邀请链接」发送给对方，并通过独立渠道告知密码。
+              提示：面对面可点击「📱 二维码」让对方直接扫码，或点「🔗 邀请链接」发送，再通过独立渠道告知密码。
             </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowInviteQr(true)}
+            >
+              📱 显示面对面邀请二维码
+            </button>
           </div>
         ) : (
           messages.map((item) => (
@@ -687,6 +716,14 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
           onError={showToast}
         />
       )}
+
+      {/* Local Offline Invite QR Modal */}
+      <InviteQrModal
+        visible={showInviteQr && !destroyedNotice}
+        inviteUrl={inviteUrl}
+        onCopyLink={() => void handleCopyInviteLink()}
+        onClose={() => setShowInviteQr(false)}
+      />
 
       {/* Safety Fingerprint Modal */}
       {showFingerprint && (
