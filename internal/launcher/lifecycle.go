@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,23 +19,39 @@ const (
 	lockFilePrefix = "win-"
 	lockFileSuffix = ".lock"
 	serverPIDFile  = "server.pid"
+	profilePrefix  = "profile-"
 )
 
 // SessionManager tracks active desktop windows and an optional launcher-managed subrosa server PID
-// so multiple windows can share one server and closing the final window shuts down cleanly.
+// (paired with its process creation identity to prevent PID-reuse kills) so multiple windows can
+// share one server and closing the final window shuts down and scrubs profiles cleanly.
 type SessionManager struct {
-	baseDir string
-	isAlive func(int) bool
+	baseDir      string
+	procIdentity func(int) (string, bool)
 }
 
-// NewSessionManager creates a SessionManager rooted at baseDir.
+// NewSessionManager creates a SessionManager rooted at baseDir using a boolean liveness check.
 func NewSessionManager(baseDir string, isAlive func(int) bool) *SessionManager {
 	if isAlive == nil {
-		isAlive = IsPIDAlive
+		return NewSessionManagerWithIdentity(baseDir, ProcessIdentity)
+	}
+	return NewSessionManagerWithIdentity(baseDir, func(pid int) (string, bool) {
+		if !isAlive(pid) {
+			return "", false
+		}
+		return "", true
+	})
+}
+
+// NewSessionManagerWithIdentity creates a SessionManager using an OS process identity check
+// (such as creation timestamp) to defend against PID reuse after crashes.
+func NewSessionManagerWithIdentity(baseDir string, procIdentity func(int) (string, bool)) *SessionManager {
+	if procIdentity == nil {
+		procIdentity = ProcessIdentity
 	}
 	return &SessionManager{
-		baseDir: baseDir,
-		isAlive: isAlive,
+		baseDir:      baseDir,
+		procIdentity: procIdentity,
 	}
 }
 
@@ -70,21 +87,31 @@ func (m *SessionManager) ReleaseWindowLock(lockPath string) error {
 	return err
 }
 
-// RecordManagedServer saves the PID of a subrosa.exe child spawned by the launcher.
+// RecordManagedServer saves the PID (and process creation identity, if available) of a subrosa.exe child.
 func (m *SessionManager) RecordManagedServer(pid int) error {
 	if err := os.MkdirAll(m.baseDir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(m.serverPIDPath(), []byte(strconv.Itoa(pid)), 0o600)
+	id, _ := m.procIdentity(pid)
+	payload := strconv.Itoa(pid)
+	if id != "" {
+		payload += ":" + id
+	}
+	return os.WriteFile(m.serverPIDPath(), []byte(payload), 0o600)
 }
 
-// ClaimManagedServerShutdown prunes stale locks for dead PIDs and, when zero live window locks remain,
-// claims and deletes server.pid, returning (serverPID, true, nil) if the managed server is still alive.
-// External servers (not started by the launcher, i.e., no server.pid) always return (0, false, nil).
-func (m *SessionManager) ClaimManagedServerShutdown() (int, bool, error) {
+// ClearManagedServer removes server.pid (used when startup fails before the server becomes ready).
+func (m *SessionManager) ClearManagedServer() {
+	_ = os.Remove(m.serverPIDPath())
+}
+
+func (m *SessionManager) countLiveLocks() (int, error) {
 	entries, err := os.ReadDir(m.locksDir())
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return 0, false, err
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
 	}
 
 	liveLocks := 0
@@ -99,13 +126,24 @@ func (m *SessionManager) ClaimManagedServerShutdown() (int, bool, error) {
 		pidStr := strings.TrimSuffix(strings.TrimPrefix(name, lockFilePrefix), lockFileSuffix)
 		pid, pErr := strconv.Atoi(pidStr)
 		fullPath := filepath.Join(m.locksDir(), name)
-		if pErr != nil || pid <= 0 || !m.isAlive(pid) {
+		_, alive := m.procIdentity(pid)
+		if pErr != nil || pid <= 0 || !alive {
 			_ = os.Remove(fullPath)
 			continue
 		}
 		liveLocks++
 	}
+	return liveLocks, nil
+}
 
+// ClaimManagedServerShutdown prunes stale locks for dead PIDs and, when zero live window locks remain,
+// claims and deletes server.pid, returning (serverPID, true, nil) ONLY if the managed server is still alive
+// and its process identity matches what was recorded (preventing kills on reused PIDs).
+func (m *SessionManager) ClaimManagedServerShutdown() (int, bool, error) {
+	liveLocks, err := m.countLiveLocks()
+	if err != nil {
+		return 0, false, err
+	}
 	if liveLocks > 0 {
 		return 0, false, nil
 	}
@@ -119,14 +157,38 @@ func (m *SessionManager) ClaimManagedServerShutdown() (int, bool, error) {
 	}
 	_ = os.Remove(m.serverPIDPath())
 
-	serverPID, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	trimmed := strings.TrimSpace(string(raw))
+	pidPart, expectedID, _ := strings.Cut(trimmed, ":")
+	serverPID, err := strconv.Atoi(strings.TrimSpace(pidPart))
 	if err != nil || serverPID <= 0 {
 		return 0, false, nil
 	}
-	if !m.isAlive(serverPID) {
+
+	actualID, alive := m.procIdentity(serverPID)
+	if !alive {
+		return 0, false, nil
+	}
+	if expectedID != "" && actualID != expectedID {
 		return 0, false, nil
 	}
 	return serverPID, true, nil
+}
+
+// SweepOrphanProfiles removes leftover profile-* directories under baseDir when no live window locks remain.
+func (m *SessionManager) SweepOrphanProfiles() {
+	liveLocks, err := m.countLiveLocks()
+	if err != nil || liveLocks > 0 {
+		return
+	}
+	entries, err := os.ReadDir(m.baseDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), profilePrefix) {
+			_ = os.RemoveAll(filepath.Join(m.baseDir, entry.Name()))
+		}
+	}
 }
 
 // CreateTempProfile creates a fresh ephemeral browser profile directory under baseDir.
@@ -134,27 +196,31 @@ func (m *SessionManager) CreateTempProfile() (string, error) {
 	if err := os.MkdirAll(m.baseDir, 0o700); err != nil {
 		return "", err
 	}
-	return os.MkdirTemp(m.baseDir, "profile-")
+	return os.MkdirTemp(m.baseDir, profilePrefix)
 }
 
-// RemoveTempProfile best-effort removes an ephemeral profile directory, retrying briefly
-// to tolerate Chromium helper subprocesses releasing file handles right after window close.
+// RemoveTempProfile best-effort removes an ephemeral profile directory, retrying up to ~3 seconds
+// to tolerate Chromium helper/Crashpad subprocesses releasing file handles right after window close.
 func RemoveTempProfile(profileDir string) {
 	if strings.TrimSpace(profileDir) == "" {
 		return
 	}
-	for i := 0; i < 6; i++ {
+	for i := 0; i < 15; i++ {
 		if err := os.RemoveAll(profileDir); err == nil {
 			return
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
-// CheckHealth performs a single HTTP GET probe against healthURL and returns true on 200 OK.
+type healthPayload struct {
+	Status string `json:"status"`
+}
+
+// CheckHealth performs a bounded HTTP GET probe against healthURL and verifies Subrosa's {"status":"ok"} JSON response.
 func CheckHealth(ctx context.Context, client *http.Client, healthURL string) bool {
 	if client == nil {
-		client = &http.Client{Timeout: 350 * time.Millisecond}
+		client = NewLocalHTTPClient(350 * time.Millisecond)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
 	if err != nil {
@@ -164,9 +230,17 @@ func CheckHealth(ctx context.Context, client *http.Client, healthURL string) boo
 	if err != nil {
 		return false
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var payload healthPayload
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(payload.Status), "ok")
 }
 
 // WaitForHealth polls healthURL every interval until CheckHealth succeeds or ctx is cancelled.

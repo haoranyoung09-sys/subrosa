@@ -3,10 +3,12 @@ package launcher
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const defaultLoopbackAddr = "127.0.0.1:8080"
@@ -51,6 +53,34 @@ func ResolveEndpoint(envAddr string) (Endpoint, error) {
 		HealthURL:    baseURL + "/api/health",
 		AppURL:       baseURL,
 	}, nil
+}
+
+// NewLocalHTTPClient returns an HTTP client for local health probes that explicitly bypasses any system/env proxy.
+func NewLocalHTTPClient(timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = 350 * time.Millisecond
+	}
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			Proxy: nil,
+		},
+	}
+}
+
+// BuildBrowserArgs returns Chromium-family app-window arguments with ephemeral profile isolation,
+// proxy bypass for local relay traffic, and background-mode disabled so window close exits cleanly.
+func BuildBrowserArgs(appURL, profileDir string) []string {
+	return []string{
+		"--app=" + appURL,
+		"--user-data-dir=" + profileDir,
+		"--window-size=860,720",
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--no-proxy-server",
+		"--disable-background-mode",
+		"--disable-features=msEdgeSidebarV2",
+	}
 }
 
 // DefaultBrowserCandidates returns Chromium-family browser executable paths ordered by preference on Windows:
