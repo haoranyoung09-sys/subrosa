@@ -56,7 +56,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     e.preventDefault();
     setError(null);
     if (!password) {
-      setError('请先设置进房密码（对方需同时持有链接与密码才可进入）');
+      setError('请先设置进房密码，对方需同时持有链接与密码才可进入');
       return;
     }
 
@@ -116,7 +116,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       const match = u.pathname.match(/^\/r\/([A-Za-z0-9_-]{16,64})$/);
       const secret = u.hash.replace(/^#/, '');
       if (!match || !secret) {
-        setError('邀请链接格式无效，必须包含房间路径与 #密钥 片段');
+        setError('邀请链接格式无效，需包含房间路径与 #密钥 片段');
         return;
       }
       window.history.replaceState(null, '', `/r/${match[1]}#${secret}`);
@@ -129,13 +129,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="page-shell">
       <main className="card-panel">
-        <div className="brand-header">
-          <div className="brand-orb">✦</div>
-          <h1 className="brand-title">Subrosa</h1>
-        </div>
-        <p className="brand-sub">
-          端到端加密 · 仅一次阅读机会。密钥永不离开浏览器，服务端无日志盲中继，双向隐藏真实 IP，关闭页面即刻无痕。
-        </p>
+        <h1 className="brand-title">Subrosa</h1>
+        <p className="brand-sub">端到端加密，阅后即焚，关闭页面即清除。</p>
 
         {bannerNotice && <div className="notice-banner notice-info">{bannerNotice}</div>}
         {error && <div className="notice-banner notice-error">{error}</div>}
@@ -143,38 +138,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <form onSubmit={handleCreate}>
           <div className="field-group">
             <div className="field-label">
-              <span>选择房间模式</span>
+              <span>房间模式</span>
             </div>
-            <div className="mode-grid">
+            <div className="seg-control" role="group" aria-label="房间模式">
               <button
                 type="button"
-                className={`mode-card ${mode === 'online_only' ? 'active' : ''}`}
+                className={`seg-btn ${mode === 'online_only' ? 'active' : ''}`}
                 onClick={() => setMode('online_only')}
               >
-                <div className="mode-card-title">⚡ 仅在线瞬发</div>
-                <div className="mode-card-desc">
-                  至少 2 人同时在线方可发送；最后一人离开立即清空全部记录。
-                </div>
+                仅在线瞬发
               </button>
               <button
                 type="button"
-                className={`mode-card ${mode === 'offline_mailbox' ? 'active' : ''}`}
+                className={`seg-btn ${mode === 'offline_mailbox' ? 'active' : ''}`}
                 onClick={() => setMode('offline_mailbox')}
               >
-                <div className="mode-card-title">🌌 离线盲信箱</div>
-                <div className="mode-card-desc">
-                  对方不在线也能发加密留言，阅完即焚或到期自动物理销毁。
-                </div>
+                离线盲信箱
               </button>
             </div>
+            <p className="mode-desc-note">
+              {mode === 'online_only'
+                ? '至少 2 人同时在线方可发送，最后一人离开即清空。'
+                : '对方离线也可加密留言，阅完即焚或到期销毁。'}
+            </p>
           </div>
 
           {mode === 'offline_mailbox' && (
             <div className="field-group">
               <div className="field-label">
-                <span>未读密文最长留存时间</span>
+                <span>未读密文留存</span>
               </div>
-              <div className="ttl-pills">
+              <div className="seg-control cols-3" role="group" aria-label="未读密文留存时长">
                 {[
                   { sec: 3600 as OfflineTTLSec, label: '1 小时' },
                   { sec: 21600 as OfflineTTLSec, label: '6 小时' },
@@ -183,7 +177,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <button
                     key={opt.sec}
                     type="button"
-                    className={`pill-btn ${offlineTtlSec === opt.sec ? 'active' : ''}`}
+                    className={`seg-btn ${offlineTtlSec === opt.sec ? 'active' : ''}`}
                     onClick={() => setOfflineTtlSec(opt.sec)}
                   >
                     {opt.label}
@@ -195,8 +189,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="field-group">
             <div className="field-label">
-              <span>房间最大人数上限 (N)</span>
-              <span>每条消息按现有人数 k-1 次阅后即焚</span>
+              <span>人数上限</span>
+              <span className="field-hint">按在场人数 k-1 次可拆封</span>
             </div>
             <div className="capacity-row">
               <input
@@ -214,28 +208,28 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="field-group">
             <div className="field-label">
-              <span>设置额外进房密码</span>
-              <span>连错 5 次自动触发限流冷却</span>
+              <span>进房密码</span>
+              <span className="field-hint">通过独立渠道告知对方</span>
             </div>
             <div className="input-row">
               <input
                 type={showPassword ? 'text' : 'password'}
                 className="text-input"
-                placeholder="输入进房密码（请通过独立渠道告知对方）"
+                placeholder="输入房间密码"
                 value={password}
                 autoComplete="new-password"
                 onChange={(e) => setPassword(e.target.value)}
               />
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary"
                 onClick={() => setShowPassword((v) => !v)}
               >
                 {showPassword ? '隐藏' : '显示'}
               </button>
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
+                className="btn btn-secondary"
                 onClick={() => {
                   setPassword(generateFriendlyPassphrase());
                   setShowPassword(true);
@@ -248,33 +242,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? '正在派生密钥并创建加密房间…' : '✦ 创建端到端加密房间'}
+            {busy ? '正在创建房间…' : '创建加密房间'}
           </button>
         </form>
 
-        <div className="divider-row">已有邀请链接？</div>
+        <div className="divider-row">或粘贴邀请链接</div>
 
         <form onSubmit={handleOpenPastedLink} className="input-row">
           <input
             type="text"
             className="text-input"
-            placeholder="粘贴完整邀请链接（含 #密钥）"
+            placeholder="粘贴含 #密钥 的完整链接"
             value={pasteLink}
             onChange={(e) => setPasteLink(e.target.value)}
           />
-          <button type="submit" className="btn btn-secondary" style={{ whiteSpace: 'nowrap' }}>
+          <button type="submit" className="btn btn-secondary">
             进入
           </button>
         </form>
 
-        <div className="privacy-pills">
-          <span className="privacy-pill">零账号</span>
-          <span className="privacy-pill">零本地存储</span>
-          <span className="privacy-pill">隐藏双方 IP</span>
-          <span className="privacy-pill">280 字 / 2MB 去 EXIF</span>
-          <span className="privacy-pill">拆封 20s 即焚</span>
-          <span className="privacy-pill">双击 Esc 清屏</span>
-        </div>
+        <p className="home-footnote">零账号 · 零本地存储 · 双击 Esc 清屏</p>
       </main>
     </div>
   );

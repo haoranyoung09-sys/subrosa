@@ -32,6 +32,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
   const [alias, setAlias] = useState<string>(() => generateRandomAlias());
   const [editingAlias, setEditingAlias] = useState<boolean>(false);
   const [aliasDraft, setAliasDraft] = useState<string>('');
+  const [showMoreMenu, setShowMoreMenu] = useState<boolean>(false);
   const [showFingerprint, setShowFingerprint] = useState<boolean>(false);
   const [showInviteQr, setShowInviteQr] = useState<boolean>(false);
   const [confirmDestroy, setConfirmDestroy] = useState<boolean>(false);
@@ -46,6 +47,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
   destroyedRef.current = Boolean(destroyedNotice);
   const toastTimerRef = useRef<number | null>(null);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -80,6 +83,8 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
       socketRef.current?.close();
       socketRef.current = null;
       wipeAllRevealedMemory();
+      setShowMoreMenu(false);
+      setEditingAlias(false);
       setShowInviteQr(false);
       setShowFingerprint(false);
       setConfirmDestroy(false);
@@ -129,6 +134,21 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
       })
     );
   }, []);
+
+  // Close header "更多" popover on outside click
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      if (moreBtnRef.current?.contains(target)) return;
+      setShowMoreMenu(false);
+      setEditingAlias(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [showMoreMenu]);
 
   // Connect WebSocket once with single-use ticket (deferred 0ms so StrictMode mount/unmount never burns ticket)
   useEffect(() => {
@@ -270,13 +290,15 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
         case 'room_destroyed': {
           destroyedRef.current = true;
           setConnected(false);
+          setShowMoreMenu(false);
+          setEditingAlias(false);
           setShowInviteQr(false);
           setShowFingerprint(false);
           setConfirmDestroy(false);
           wipeAllRevealedMemory();
           setMessages([]);
           scrubAddressBarToRoot();
-          setDestroyedNotice('房间已被房主一键彻底销毁，服务端所有连接与未读密文已物理清空。');
+          setDestroyedNotice('房间已被房主销毁，所有连接与未读密文已清空。');
           break;
         }
         case 'error': {
@@ -322,7 +344,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
           if (disposed) return;
           setConnected(false);
           if (!destroyedRef.current) {
-            setFatalError((prev) => prev ?? '加密通道已断开（房间可能已过期或网络中断），请返回重新进入。');
+            setFatalError((prev) => prev ?? '连接已断开（房间可能已过期或网络中断），请返回重新进入。');
           }
         },
         onError: () => {
@@ -348,25 +370,26 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
   // Privacy Guard 1: Double-Esc Emergency Panic Wipe (stable listener so burning a card never drops Esc #1)
   useEffect(() => {
     const detector = createDoubleEscDetector(() => {
-      executePanicWipe('已执行紧急清屏（Esc×2）：内存密钥、消息与地址栏 #密钥 均已擦除。');
+      executePanicWipe('已清屏退出，本地密钥与地址栏锚点均已清除。');
     });
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (e.repeat) return;
         const triggered = detector.handleKey('Escape', Date.now());
         if (!triggered) {
+          setShowMoreMenu(false);
           setShowFingerprint(false);
           setShowInviteQr(false);
           setConfirmDestroy(false);
           setEditingAlias(false);
-          showToast('再按一次 Esc 立即执行紧急清屏');
+          showToast('再按一次 Esc 立即清屏退出');
         }
         return;
       }
       detector.handleKey(e.key, Date.now());
       if (hasRevealedRef.current && isProtectedShortcut(e)) {
         e.preventDefault();
-        showToast('阅读期间已禁用复制 / 保存 / 打印快捷键');
+        showToast('阅读期间已禁用复制、保存与打印快捷键');
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -407,7 +430,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
     const blockEvent = (e: Event) => {
       if (e.defaultPrevented) return;
       e.preventDefault();
-      showToast('已开启防窥保护：阅读期间禁用复制与右键菜单');
+      showToast('阅读期间已禁用复制与右键菜单');
     };
     document.addEventListener('copy', blockEvent);
     document.addEventListener('cut', blockEvent);
@@ -460,19 +483,22 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
     sock.sendMessage(wire);
   };
 
-  const handleRequestUnseal = useCallback((msgId: string) => {
-    setMessages((prev) =>
-      prev.map((m) => (m.msgId === msgId && m.status === 'sealed' ? { ...m, status: 'unsealing' } : m))
-    );
-    try {
-      socketRef.current?.requestUnseal(msgId);
-    } catch {
-      showToast('连接已断开，无法拆封');
+  const handleRequestUnseal = useCallback(
+    (msgId: string) => {
       setMessages((prev) =>
-        prev.map((m) => (m.msgId === msgId && m.status === 'unsealing' ? { ...m, status: 'sealed' } : m))
+        prev.map((m) => (m.msgId === msgId && m.status === 'sealed' ? { ...m, status: 'unsealing' } : m))
       );
-    }
-  }, [showToast]);
+      try {
+        socketRef.current?.requestUnseal(msgId);
+      } catch {
+        showToast('连接已断开，无法拆封');
+        setMessages((prev) =>
+          prev.map((m) => (m.msgId === msgId && m.status === 'unsealing' ? { ...m, status: 'sealed' } : m))
+        );
+      }
+    },
+    [showToast]
+  );
 
   const handleBurnRevealed = useCallback((msgId: string) => {
     setMessages((prev) =>
@@ -501,7 +527,7 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
   const handleCopyInviteLink = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
-      showToast('邀请链接已复制（请通过独立渠道告知进房密码）');
+      showToast('邀请链接已复制，请通过独立渠道告知进房密码');
     } catch {
       showToast('浏览器限制剪贴板访问，请直接复制地址栏链接');
     }
@@ -522,85 +548,122 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
 
   const modeLabel =
     session.mode === 'online_only'
-      ? '⚡ 仅在线'
-      : `🌌 离线信箱 · ${Math.round(session.offlineTtlSec / 3600)}h`;
+      ? '仅在线'
+      : `离线 ${Math.round(session.offlineTtlSec / 3600)}h`;
+
+  const safetyPreview = session.secrets.safetyCode.slice(0, 4);
 
   return (
     <div className="room-shell">
       <PrivacyShield visible={(hasRevealedMessage || showInviteQr) && isWindowBlurred} />
 
       <header className="room-header">
-        <div className="room-header-top">
-          <div className="room-meta-cluster">
-            <strong style={{ fontSize: 15 }}>✦ Subrosa</strong>
-            <span className="status-chip">{modeLabel}</span>
-            <span className="status-chip">
-              <span
-                className="live-dot"
-                style={{ background: connected ? 'var(--accent-live)' : 'var(--accent-ember)' }}
-              />
-              在线 {onlineCount} / {maxMembers}
-            </span>
-          </div>
-
-          <div className="room-actions">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowFingerprint(true)}
-              title="核对双方端到端加密安全指纹"
-            >
-              🔑 指纹
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowInviteQr(true)}
-              disabled={Boolean(destroyedNotice)}
-              title="面对面扫码进房（本地离线生成，不含密码）"
-            >
-              📱 二维码
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => void handleCopyInviteLink()}
-              disabled={Boolean(destroyedNotice)}
-            >
-              🔗 邀请链接
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() =>
-                executePanicWipe('已主动清屏并断开连接，内存密钥与历史锚点已擦除。')
-              }
-              title="或短按两次 Esc 立即清屏"
-            >
-              🧹 清屏 (Esc×2)
-            </button>
-            {session.isOwner && session.ownerToken && !destroyedNotice && (
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                onClick={() => setConfirmDestroy(true)}
-              >
-                💣 销毁房间
-              </button>
-            )}
-          </div>
+        <div className="room-header-left">
+          <button
+            type="button"
+            className="header-action-btn"
+            onClick={() => executePanicWipe('已清屏退出，本地密钥与历史锚点已清除。')}
+            title="清屏退出（或短按两次 Esc）"
+          >
+            &lt; 退出
+          </button>
         </div>
 
-        <div className="room-subbar">
-          <div className="alias-pill">
-            <span>匿名代号：</span>
-            {editingAlias ? (
-              <>
+        <div className="room-header-center">
+          <span
+            className={`conn-dot ${connected ? '' : 'offline'}`}
+            aria-label={connected ? '已连接' : '连接中断'}
+          />
+          <span className="room-title">Subrosa</span>
+          <span className="room-count">
+            {onlineCount}/{maxMembers}
+          </span>
+          <span className="room-mode-tag">{modeLabel}</span>
+        </div>
+
+        <div className="room-header-right">
+          <button
+            ref={moreBtnRef}
+            type="button"
+            className="header-action-btn primary"
+            aria-expanded={showMoreMenu}
+            aria-haspopup="menu"
+            onClick={() => {
+              const next = !showMoreMenu;
+              setShowMoreMenu(next);
+              if (!next) setEditingAlias(false);
+            }}
+          >
+            更多
+          </button>
+        </div>
+
+        {showMoreMenu && (
+          <div ref={popoverRef} className="room-popover" role="menu">
+            <button
+              type="button"
+              className="room-popover-item"
+              role="menuitem"
+              disabled={Boolean(destroyedNotice)}
+              onClick={() => {
+                setShowMoreMenu(false);
+                void handleCopyInviteLink();
+              }}
+            >
+              <span>复制邀请链接</span>
+            </button>
+
+            <button
+              type="button"
+              className="room-popover-item"
+              role="menuitem"
+              disabled={Boolean(destroyedNotice)}
+              onClick={() => {
+                setShowMoreMenu(false);
+                setShowInviteQr(true);
+              }}
+            >
+              <span>面对面二维码</span>
+            </button>
+
+            <button
+              type="button"
+              className="room-popover-item"
+              role="menuitem"
+              onClick={() => {
+                setShowMoreMenu(false);
+                setShowFingerprint(true);
+              }}
+            >
+              <span>安全指纹</span>
+              <span className="room-popover-sub">{safetyPreview}</span>
+            </button>
+
+            <button
+              type="button"
+              className="room-popover-item"
+              role="menuitem"
+              onClick={() => {
+                if (editingAlias) {
+                  setEditingAlias(false);
+                } else {
+                  setAliasDraft(alias);
+                  setEditingAlias(true);
+                }
+              }}
+            >
+              <span>匿名代号</span>
+              <span className="room-popover-sub">{alias}</span>
+            </button>
+
+            {editingAlias && (
+              <div className="alias-editor">
                 <input
                   className="alias-input"
                   value={aliasDraft}
                   maxLength={20}
                   autoFocus
+                  aria-label="修改匿名代号"
                   onChange={(e) => setAliasDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -610,87 +673,110 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
                     }
                   }}
                 />
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setAlias(sanitizeAlias(aliasDraft));
-                    setEditingAlias(false);
-                  }}
-                >
-                  保存
-                </button>
-              </>
-            ) : (
-              <>
-                <strong style={{ color: 'var(--text-primary)' }}>{alias}</strong>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setAliasDraft(alias);
-                    setEditingAlias(true);
-                  }}
-                >
-                  修改
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setAlias(generateRandomAlias())}
-                  title="随机更换匿名代号"
-                >
-                  🎲
-                </button>
-              </>
+                <div className="alias-editor-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      const next = generateRandomAlias();
+                      setAlias(next);
+                      setAliasDraft(next);
+                    }}
+                  >
+                    随机
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setAlias(sanitizeAlias(aliasDraft));
+                      setEditingAlias(false);
+                    }}
+                  >
+                    保存
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="room-popover-divider" />
+
+            <button
+              type="button"
+              className="room-popover-item"
+              role="menuitem"
+              onClick={() => executePanicWipe('已清屏退出，本地密钥与历史锚点已清除。')}
+            >
+              <span>清屏退出</span>
+              <span className="room-popover-sub">Esc×2</span>
+            </button>
+
+            {session.isOwner && session.ownerToken && !destroyedNotice && (
+              <button
+                type="button"
+                className="room-popover-item danger"
+                role="menuitem"
+                onClick={() => {
+                  setShowMoreMenu(false);
+                  setConfirmDestroy(true);
+                }}
+              >
+                <span>销毁房间</span>
+              </button>
             )}
           </div>
-          <span>代号随消息端到端加密传输 · 服务端不可见</span>
-        </div>
+        )}
       </header>
 
       <section className="timeline">
         {fatalError && !destroyedNotice && (
-          <div className="notice-banner notice-error" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <div
+            className="notice-banner notice-error"
+            style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+          >
             <span>{fatalError}</span>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={() => executePanicWipe('已断开连接并清理本地会话内存。')}
-              style={{ whiteSpace: 'nowrap' }}
             >
               返回首页
             </button>
           </div>
         )}
+
         {destroyedNotice ? (
           <div className="empty-timeline">
-            <div className="empty-star">🔥</div>
             <div className="notice-banner notice-error">{destroyedNotice}</div>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => executePanicWipe('已离开已销毁的房间。')}
             >
-              返回洁净首页
+              返回首页
             </button>
           </div>
         ) : messages.length === 0 ? (
           <div className="empty-timeline">
-            <div className="empty-star">✦</div>
             <p>
-              端到端加密通道已就绪。发送的每条文字（≤280 字）或去 EXIF 图片（≤2 MB）都会先以<strong>星点遮罩</strong>封存，点击拆封后仅可见 20 秒并立即物理焚毁。
+              端到端加密通道已就绪。点击未读粒子云即可拆封，内容限时可见 20 秒后自动焚毁。
             </p>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              提示：面对面可点击「📱 二维码」让对方直接扫码，或点「🔗 邀请链接」发送，再通过独立渠道告知密码。
-            </p>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowInviteQr(true)}
-            >
-              📱 显示面对面邀请二维码
-            </button>
+            <div className="empty-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => void handleCopyInviteLink()}
+              >
+                复制邀请链接
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowInviteQr(true)}
+              >
+                面对面二维码
+              </button>
+            </div>
           </div>
         ) : (
           messages.map((item) => (
@@ -729,9 +815,9 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
       {showFingerprint && (
         <div className="modal-backdrop" onClick={() => setShowFingerprint(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 8px', fontSize: 17 }}>🔑 端到端加密安全指纹</h3>
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              该指纹由 URL <code>#密钥</code> 与房间密码在本地联合派生。若你与对方看到完全相同的符号与编码，说明双方正使用同一把端到端主密钥。
+            <h3 className="modal-title">安全指纹</h3>
+            <p className="modal-desc">
+              该指纹由链接 <code>#密钥</code> 与房间密码在本地联合派生。若你与对方看到完全相同的符号与编码，说明双方使用同一把端到端主密钥。
             </p>
             <div className="fingerprint-symbols">
               {session.secrets.safetySymbols.map((sym, idx) => (
@@ -754,17 +840,14 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
       {confirmDestroy && (
         <div className="modal-backdrop" onClick={() => setConfirmDestroy(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: '0 0 8px', fontSize: 17, color: '#fda4af' }}>
-              💣 确认一键销毁房间？
-            </h3>
-            <p style={{ margin: '0 0 18px', fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              此操作不可逆：服务端将立即物理清空该房间、所有未拆封密文与全部在线连接，并向房间内所有成员广播销毁通知。
+            <h3 className="modal-title danger">确认销毁房间</h3>
+            <p className="modal-desc">
+              此操作不可逆：服务端将立即清空该房间、所有未拆封密文与全部在线连接，并通知房内所有成员。
             </p>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div className="modal-actions">
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ flex: 1 }}
                 onClick={() => setConfirmDestroy(false)}
                 disabled={destroying}
               >
@@ -773,11 +856,10 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
               <button
                 type="button"
                 className="btn btn-danger"
-                style={{ flex: 1 }}
                 onClick={() => void handleOwnerDestroy()}
                 disabled={destroying}
               >
-                {destroying ? '正在销毁…' : '立即彻底销毁'}
+                {destroying ? '正在销毁…' : '立即销毁'}
               </button>
             </div>
           </div>
