@@ -1,4 +1,4 @@
-import { act } from 'react';
+import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ActiveSessionInit } from './HomeView';
@@ -154,5 +154,43 @@ describe('RoomView minimalist WeChat layout & popover behavior', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(onPanicExit).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes inline alias editor cleanly when toggling 更多 closed under React.StrictMode', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await act(async () => {
+      root.render(
+        <React.StrictMode>
+          <RoomView session={makeSession()} onPanicExit={vi.fn()} />
+        </React.StrictMode>
+      );
+    });
+
+    const getMoreBtn = () =>
+      Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent?.trim() === '更多'
+      ) as HTMLButtonElement;
+
+    await act(async () => {
+      getMoreBtn().click();
+    });
+    const aliasBtn = Array.from(container.querySelectorAll('.room-popover button')).find((b) =>
+      b.textContent?.includes('匿名代号')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      aliasBtn.click();
+    });
+    expect(container.querySelector('input.alias-input')).not.toBeNull();
+
+    // Toggle 更多 closed and reopen -> inline editor must be closed with zero React impure-updater warnings
+    await act(async () => {
+      getMoreBtn().click();
+    });
+    expect(container.querySelector('.room-popover')).toBeNull();
+    await act(async () => {
+      getMoreBtn().click();
+    });
+    expect(container.querySelector('input.alias-input')).toBeNull();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 });

@@ -144,6 +144,70 @@ describe('StarlightCard invisible-ink spoiler & PrivacyShield behavior', () => {
     root = createRoot(container);
   });
 
+  it('cancels active burst overlay animation immediately when clicking 立即焚毁 mid-burst', async () => {
+    const mockCtx = createMockCanvas2dContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+    let nextRafId = 10;
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => nextRafId++);
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    const now = Date.now();
+    const base: TimelineMessage = {
+      msgId: 'msg-burn-mid-burst',
+      kind: 'text',
+      isSelf: false,
+      totalReads: 1,
+      remainingReads: 1,
+      createdAt: now,
+      status: 'sealed',
+    };
+
+    await act(async () => {
+      root.render(
+        <StarlightCard
+          item={base}
+          onRequestUnseal={vi.fn()}
+          onBurnRevealed={vi.fn()}
+          onCopyBlocked={vi.fn()}
+        />
+      );
+    });
+
+    await act(async () => {
+      (container.querySelector('button.starlight-sealed') as HTMLButtonElement)?.click();
+    });
+
+    await act(async () => {
+      root.render(
+        <StarlightCard
+          item={{
+            ...base,
+            status: 'revealed',
+            remainingReads: 0,
+            revealedAlias: '雾凇-88',
+            revealedText: '点击立即焚毁测试',
+            revealedStartedAt: now,
+          }}
+          onRequestUnseal={vi.fn()}
+          onBurnRevealed={vi.fn()}
+          onCopyBlocked={vi.fn()}
+        />
+      );
+    });
+
+    expect(container.querySelector('canvas.burst-overlay-canvas')).not.toBeNull();
+    cancelSpy.mockClear();
+
+    const burnBtn = container.querySelector('button.burn-text-btn') as HTMLButtonElement | null;
+    expect(burnBtn).not.toBeNull();
+    await act(async () => {
+      burnBtn?.click();
+    });
+
+    expect(container.querySelector('canvas.burst-overlay-canvas')).toBeNull();
+    expect(cancelSpy).toHaveBeenCalled();
+  });
+
   it('respects prefers-reduced-motion by drawing static particles without scheduling RAF', async () => {
     const mockCtx = createMockCanvas2dContext();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);

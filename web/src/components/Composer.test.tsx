@@ -148,4 +148,46 @@ describe('Composer IME safety, send-error resilience, and unmount memory zeroiza
     // Every single byte of pending image buffer MUST be zeroized!
     expect(Array.from(secretPixels).every((b) => b === 0)).toBe(true);
   });
+
+  it('auto-grows composer-textarea height for multi-line input, caps at 116px, and resets after send', async () => {
+    const onSendText = vi.fn(async () => {});
+    await act(async () => {
+      root.render(
+        <Composer
+          mode="online_only"
+          onlineCount={2}
+          disabled={false}
+          onSendText={onSendText}
+          onSendImage={vi.fn(async () => {})}
+          onError={vi.fn()}
+        />
+      );
+    });
+
+    const ta = container.querySelector('textarea.composer-textarea') as HTMLTextAreaElement;
+    let mockScrollHeight = 84;
+    Object.defineProperty(ta, 'scrollHeight', {
+      configurable: true,
+      get: () => mockScrollHeight,
+    });
+
+    await act(async () => {
+      setTextareaValue(ta, '第一行\n第二行\n第三行');
+    });
+    expect(ta.style.height).toBe('84px');
+
+    mockScrollHeight = 200;
+    await act(async () => {
+      setTextareaValue(ta, '第一行\n第二行\n第三行\n第四行\n第五行\n第六行');
+    });
+    expect(ta.style.height).toBe('116px');
+
+    await act(async () => {
+      ta.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    });
+    expect(onSendText).toHaveBeenCalledTimes(1);
+    expect(ta.style.height).toBe('');
+  });
 });

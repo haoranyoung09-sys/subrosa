@@ -589,10 +589,9 @@ export const RoomView: React.FC<RoomViewProps> = ({ session, onPanicExit }) => {
             aria-expanded={showMoreMenu}
             aria-haspopup="menu"
             onClick={() => {
-              setShowMoreMenu((open) => {
-                if (open) setEditingAlias(false);
-                return !open;
-              });
+              const next = !showMoreMenu;
+              setShowMoreMenu(next);
+              if (!next) setEditingAlias(false);
             }}
           >
             更多

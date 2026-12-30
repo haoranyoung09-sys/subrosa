@@ -26,11 +26,24 @@ export const Composer: React.FC<ComposerProps> = ({
   const [preparingImg, setPreparingImg] = useState(false);
   const [sending, setSending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const pendingImgRef = useRef<PreparedImage | null>(null);
   const mountedRef = useRef(true);
   const prepareSeqRef = useRef(0);
 
   pendingImgRef.current = pendingImg;
+
+  // Auto-grow multi-line textarea up to CSS max-height (116px) and reset cleanly when cleared.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    if (!text) {
+      el.style.height = '';
+      return;
+    }
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 116)}px`;
+  }, [text]);
 
   // Ensure unsent image plaintext buffer is immediately zeroized on unmount (panic wipe / room destroy).
   useEffect(() => {
@@ -186,6 +199,7 @@ export const Composer: React.FC<ComposerProps> = ({
         </button>
 
         <textarea
+          ref={textareaRef}
           className="composer-textarea"
           rows={1}
           placeholder={
