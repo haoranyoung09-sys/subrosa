@@ -38,7 +38,7 @@ export const JoinGate: React.FC<JoinGateProps> = ({
       if (err instanceof ApiRequestError && err.status === 404) {
         setRoomMissing(true);
       } else {
-        setError('无法连接盲中继服务器，请稍后重试');
+        setError('无法连接中继服务，请稍后重试');
       }
     } finally {
       setLoadingMeta(false);
@@ -114,12 +114,12 @@ export const JoinGate: React.FC<JoinGateProps> = ({
         if (err.status === 429 || code === 'rate_limited') {
           const sec = err.body.retryAfterSec ?? 300;
           setCooldownSec(sec);
-          setError(`密码连续输错 5 次，已触发限流冷却，请等待 ${formatCooldown(sec)} 后重试`);
+          setError(`密码连续输错 5 次，请等待 ${formatCooldown(sec)} 后重试`);
         } else if (err.status === 401 || code === 'invalid_password') {
           const rem = err.body.attemptsRemaining;
           setError(
             typeof rem === 'number'
-              ? `密码或链接密钥不正确（还剩 ${rem} 次尝试机会）`
+              ? `密码或链接密钥不正确（还剩 ${rem} 次机会）`
               : '密码或链接密钥不正确'
           );
         } else if (err.status === 409 || code === 'room_full') {
@@ -141,18 +141,15 @@ export const JoinGate: React.FC<JoinGateProps> = ({
   return (
     <div className="page-shell">
       <main className="card-panel">
-        <div className="brand-header">
-          <div className="brand-orb">✦</div>
-          <h1 className="brand-title">进入加密房间</h1>
-        </div>
+        <h1 className="brand-title">进入加密房间</h1>
         <p className="brand-sub">
-          链接中的 <code>#密钥</code> 仅在你的浏览器本地参与密钥派生，绝不会发送给服务端。
+          链接中的 <code>#密钥</code> 仅在本地参与密钥派生，不会发送给服务端。
         </p>
 
         {secretError && (
           <div className="notice-banner notice-error">
             <strong>无法解密房间：</strong>
-            {secretError}。请向房主重新索要包含 <code>#</code> 密钥片段的完整邀请链接。
+            {secretError}。请索要包含 <code>#</code> 密钥片段的完整邀请链接。
           </div>
         )}
 
@@ -161,33 +158,27 @@ export const JoinGate: React.FC<JoinGateProps> = ({
         ) : roomMissing ? (
           <>
             <div className="notice-banner notice-error">
-              该房间不存在、已过期，或已被房主一键彻底销毁。
+              该房间不存在、已过期，或已被房主销毁。
             </div>
             <button type="button" className="btn btn-primary" onClick={onGoHome}>
-              返回首页创建新房间
+              返回首页
             </button>
           </>
         ) : (
           <>
             {meta && (
               <div className="notice-banner notice-info">
-                模式：
-                <strong>
-                  {meta.mode === 'online_only'
-                    ? '仅在线瞬发'
-                    : `离线盲信箱（最长留存 ${Math.round(meta.offlineTtlSec / 3600)}h）`}
-                </strong>
+                {meta.mode === 'online_only'
+                  ? '仅在线瞬发'
+                  : `离线盲信箱（留存 ${Math.round(meta.offlineTtlSec / 3600)}h）`}
                 {' · '}
-                当前人数：
-                <strong>
-                  {meta.onlineCount} / {meta.maxMembers}
-                </strong>
+                当前 {meta.onlineCount} / {meta.maxMembers} 人
               </div>
             )}
 
             {meta?.isFull && (
               <div className="notice-banner notice-warn">
-                当前房间已达到人数上限（{meta.onlineCount}/{meta.maxMembers}）。请稍后刷新重试。
+                当前房间已满（{meta.onlineCount}/{meta.maxMembers}），请稍后刷新重试。
               </div>
             )}
 
@@ -202,13 +193,13 @@ export const JoinGate: React.FC<JoinGateProps> = ({
             <form onSubmit={handleJoin}>
               <div className="field-group">
                 <div className="field-label">
-                  <span>输入房间密码</span>
-                  <span>与 #密钥 联合派生主密钥</span>
+                  <span>房间密码</span>
+                  <span className="field-hint">与 #密钥 联合派生主密钥</span>
                 </div>
                 <input
                   type="password"
                   className="text-input"
-                  placeholder="请输入房主告知的进房密码"
+                  placeholder="输入房主告知的进房密码"
                   value={password}
                   autoComplete="off"
                   disabled={Boolean(secretError) || joining || cooldownSec > 0 || Boolean(meta?.isFull)}
@@ -227,15 +218,15 @@ export const JoinGate: React.FC<JoinGateProps> = ({
                   Boolean(meta?.isFull)
                 }
               >
-                {joining ? '正在校验并建立端到端通道…' : '✦ 解锁并进入房间'}
+                {joining ? '正在校验并连接…' : '进入房间'}
               </button>
             </form>
 
-            <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadMeta()}>
+            <div className="btn-link-row">
+              <button type="button" className="text-link-btn" onClick={() => void loadMeta()}>
                 刷新状态
               </button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onGoHome}>
+              <button type="button" className="text-link-btn" onClick={onGoHome}>
                 返回首页
               </button>
             </div>
