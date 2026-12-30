@@ -1,0 +1,86 @@
+# Subrosa 无日志生产部署编排
+# 启动方式：SUBROSA_DOMAIN=chat.example.com docker compose -f deploy/docker-compose.yml up -d --build
+# 安全提示：生产宿主机请务必关闭 Swap（swapoff -a 并注释 /etc/fstab 中的 swap 项）
+
+services:
+  subrosa:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SUBROSA_ADDR: ":8080"
+      SUBROSA_STORE: "redis"
+      SUBROSA_REDIS_ADDR: "redis:6379"
+      SUBROSA_REDIS_PASSWORD: "${SUBROSA_REDIS_PASSWORD:-}"
+      SUBROSA_TRUST_PROXY: "true"
+      SUBROSA_AUTH_COOLDOWN_SEC: "300"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - subrosa-net
+    logging:
+      driver: "none"
+
+  redis:
+    image: redis:7-alpine
+    user: "redis"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      SUBROSA_REDIS_PASSWORD: "${SUBROSA_REDIS_PASSWORD:-}"
+    command:
+      - "sh"
+      - "-c"
+      - 'if [ -n "$$SUBROSA_REDIS_PASSWORD" ]; then exec redis-server /usr/local/etc/redis/redis.conf --requirepass "$$SUBROSA_REDIS_PASSWORD"; else exec redis-server /usr/local/etc/redis/redis.conf; fi'
+    volumes:
+      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    healthcheck:
+      test: ["CMD-SHELL", 'if [ -n "$$SUBROSA_REDIS_PASSWORD" ]; then REDISCLI_AUTH="$$SUBROSA_REDIS_PASSWORD" redis-cli ping; else redis-cli ping; fi']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - subrosa-net
+    logging:
+      driver: "none"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SUBROSA_DOMAIN: "${SUBROSA_DOMAIN:-localhost}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - subrosa
+    networks:
+      - subrosa-net
+    logging:
+      driver: "none"
+
+networks:
+  subrosa-net:
+    driver: bridge
+
+volumes:
+  caddy-data:
+  caddy-config:
