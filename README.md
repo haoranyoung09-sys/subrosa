@@ -6,9 +6,6 @@
 
 *Sub rosa*（拉丁语“玫瑰之下”）意为绝密私语。基于 **Go 单二进制 + React / TypeScript + 浏览器原生 Web Crypto API** 构建，零账号、零本地落盘、双向隐藏真实 IP，支持纯内存开箱运行与 Redis 无持久化生产部署。
 
-[![Go 1.25+](https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![React 18 + TS](https://img.shields.io/badge/Web-React%2018%20%2B%20TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](web/package.json)
-[![Web Crypto API](https://img.shields.io/badge/Crypto-Web%20Crypto%20API-8B8CF8?style=flat-square)](#架构与加密协议)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-F43F5E?style=flat-square)](LICENSE)
 
 **简体中文** · [English](README.en.md)

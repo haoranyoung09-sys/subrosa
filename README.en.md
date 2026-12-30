@@ -6,9 +6,6 @@
 
 *Sub rosa* (Latin for "under the rose") denotes strict secrecy. Built with a **single Go binary + React / TypeScript + native Web Crypto API** — zero accounts, zero client-side persistent storage, mutual IP hiding, running out of the box in-memory or with persistence-disabled Redis in production.
 
-[![Go 1.25+](https://img.shields.io/badge/Go-1.25%2B-00ADD8?style=flat-square&logo=go&logoColor=white)](go.mod)
-[![React 18 + TS](https://img.shields.io/badge/Web-React%2018%20%2B%20TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](web/package.json)
-[![Web Crypto API](https://img.shields.io/badge/Crypto-Web%20Crypto%20API-8B8CF8?style=flat-square)](#architecture--cryptographic-protocol)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-F43F5E?style=flat-square)](LICENSE)
 
 [简体中文](README.md) · **English**
